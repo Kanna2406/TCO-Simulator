@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TCO Simulator • Total Cost of Ownership</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+        body {
+            font-family: 'Inter', system_ui, sans-serif;
+        }
+        .slider-thumb {
+            accent-color: #10b981;
+        }
+        .card {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .winner {
+            box-shadow: 0 0 0 3px rgb(16 185 129);
+        }
+        .summary-box {
+            background: linear-gradient(145deg, #1e2937, #0f172a);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-200">
+    <div class="max-w-7xl mx-auto p-8">
+        
+        <!-- Header -->
+        <div class="flex items-center justify-between mb-10">
+            <div>
+                <h1 class="text-4xl font-semibold tracking-tight flex items-center gap-x-3">
+                    <span class="bg-emerald-500 text-white text-xl px-3 py-1 rounded-xl">TCO</span>
+                    Total Cost of Ownership Simulator
+                </h1>
+            </div>
+            <div onclick="window.location.reload()" 
+                 class="flex items-center gap-x-2 bg-emerald-600 hover:bg-emerald-500 px-6 py-3 rounded-2xl font-medium transition-colors text-base cursor-pointer">
+                Kanna Narayanan
+            </div>
+        </div>
+
+        <div class="grid grid-cols-12 gap-8">
+            
+            <!-- TOP LEFT: GLOBAL PARAMETERS -->
+            <div class="col-span-12 lg:col-span-4">
+                <div class="bg-slate-900 rounded-3xl p-6 border border-slate-700 h-full">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-x-2">
+                        <span class="text-emerald-400">📊</span> GLOBAL PARAMETERS
+                    </h2>
+                    <div class="space-y-6">
+                        <div>
+                            <label class="block text-slate-400 text-sm mb-1">Annual Demand (units)</label>
+                            <div class="flex items-center gap-x-3">
+                                <input type="number" id="annualDemand" value="10000" 
+                                       oninput="updateAll()" 
+                                       class="bg-slate-800 border border-slate-700 focus:border-emerald-400 rounded-2xl px-4 py-3 w-full text-xl font-semibold text-white">
+                                <span class="text-slate-400 font-medium">units/year</span>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-slate-400 text-sm mb-1">Cost of Capital / Holding Base (%)</label>
+                            <div class="flex items-center gap-x-3">
+                                <input type="range" id="baseHoldingRate" min="5" max="30" value="12" step="0.5"
+                                       oninput="document.getElementById('baseHoldingRateValue').textContent = this.value; updateAll()" 
+                                       class="slider-thumb w-full accent-emerald-500">
+                                <div class="font-mono font-semibold text-lg w-12 text-right" id="baseHoldingRateValue">12</div>
+                                <span class="text-slate-400">%</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TOP RIGHT: SUPPLIER SUMMARY BOXES (Per Year + 3 Years) -->
+            <div class="col-span-12 lg:col-span-8 grid grid-cols-3 gap-4" id="summaryBoxes">
+                <!-- Populated by JS -->
+            </div>
+
+            <!-- MIDDLE: COST BREAK DOWN COMPONENTS (3 visuals side-by-side) -->
+            <div class="col-span-12 mt-8">
+                <h2 class="text-lg font-semibold mb-6 flex items-center gap-x-2">
+                    <span class="text-emerald-400">📉</span> COST BREAK DOWN COMPONENTS
+                </h2>
+                <div class="grid grid-cols-3 gap-6" id="costBreakdownContainer">
+                    <!-- 3 visuals populated by JS -->
+                </div>
+            </div>
+
+            <!-- BOTTOM: 3 TALL SUPPLIER PANELS WITH ALL SLIDERS -->
+            <div class="col-span-12 mt-8">
+                <div class="grid grid-cols-3 gap-6" id="supplierPanels">
+                    <!-- Populated by JS - three tall panels with sliders -->
+                </div>
+            </div>
+
+        </div>
+
+        <div class="text-center text-xs text-slate-500 mt-12 flex items-center justify-center gap-x-8">
+            <div>✅ Live updates • Everything recalculates instantly</div>
+            <div class="flex items-center gap-x-1">
+                <span class="bg-emerald-400 w-2 h-2 rounded-full animate-pulse"></span>
+                Lowest TCO highlighted in green
+            </div>
+            <div>Practical TCO example built for procurement professionals</div>
+        </div>
+    </div>
+
+    <script>
+        let suppliers = [
+            { id: 1, name: "Supplier A", unitPrice: 12.50, freight: 2.80, customs: 7.5, holdingPct: 18, quality: 1.8, leadTime: 35, discount: 1.5 },
+            { id: 2, name: "Supplier B", unitPrice: 11.00, freight: 3.50, customs: 4.0, holdingPct: 14, quality: 3.2, leadTime: 65, discount: 0.0 },
+            { id: 3, name: "Supplier C", unitPrice: 14.75, freight: 1.90, customs: 9.0, holdingPct: 22, quality: 0.5, leadTime: 18, discount: 2.8 }
+        ]
+
+        let annualDemand = 10000
+        let baseHoldingRate = 12
+
+        function calculateSupplier(supplier) {
+            const discountedPrice = supplier.unitPrice * (1 - supplier.discount / 100)
+            const landedBeforeDuty = discountedPrice + supplier.freight
+            const dutyCost = landedBeforeDuty * (supplier.customs / 100)
+            const landedCost = landedBeforeDuty + dutyCost
+            const qualityCost = landedCost * (supplier.quality / 100)
+            const pipelineFactor = supplier.leadTime / 365
+            const holdingCostPerUnit = (supplier.holdingPct / 100) * landedCost * pipelineFactor
+            const tcoPerUnit = landedCost + qualityCost + holdingCostPerUnit
+
+            return {
+                tcoPerUnit: parseFloat(tcoPerUnit.toFixed(4)),
+                annualTCO: parseFloat((tcoPerUnit * annualDemand).toFixed(2)),
+                threeYearTCO: parseFloat((tcoPerUnit * annualDemand * 3).toFixed(2)),
+                components: {
+                    purchase: parseFloat(discountedPrice.toFixed(4)),
+                    freight: parseFloat(supplier.freight.toFixed(4)),
+                    duty: parseFloat(dutyCost.toFixed(4)),
+                    quality: parseFloat(qualityCost.toFixed(4)),
+                    holding: parseFloat(holdingCostPerUnit.toFixed(4))
+                }
+            }
+        }
+
+        function renderSummaryBoxes(results) {
+            const container = document.getElementById('summaryBoxes')
+            container.innerHTML = results.map((r, i) => {
+                const isWinner = r.tcoPerUnit === Math.min(...results.map(res => res.tcoPerUnit))
+                return `
+                <div class="summary-box rounded-3xl p-5 border ${isWinner ? 'border-emerald-500' : 'border-slate-700'} flex flex-col">
+                    <div class="text-sm font-semibold text-slate-300 mb-3">${suppliers[i].name}</div>
+                    <div class="flex-1">
+                        <div class="text-xs text-slate-400">Per Year</div>
+                        <div class="text-3xl font-semibold text-white">$${r.annualTCO.toLocaleString()}</div>
+                    </div>
+                    <div class="mt-4">
+                        <div class="text-xs text-slate-400">3 Years</div>
+                        <div class="text-3xl font-semibold text-emerald-400">$${r.threeYearTCO.toLocaleString()}</div>
+                    </div>
+                    ${isWinner ? `<div class="text-emerald-400 text-xs mt-4 flex items-center gap-1">🏆 Lowest TCO</div>` : ''}
+                </div>`
+            }).join('')
+        }
+
+        function renderCostBreakdowns(results) {
+            const container = document.getElementById('costBreakdownContainer')
+            container.innerHTML = `
+                <!-- 1. 3 YR CUMULATIVE -->
+                <div class="bg-slate-900 rounded-3xl p-6 border border-slate-700">
+                    <div class="text-sm font-semibold mb-4">3 YR CUMULATIVE</div>
+                    <div class="h-64"><canvas id="cumulativeChart"></canvas></div>
+                </div>
+                
+                <!-- 2. Stacked Bar Breakdown -->
+                <div class="bg-slate-900 rounded-3xl p-6 border border-slate-700">
+                    <div class="text-sm font-semibold mb-4">Cost Components (Per Unit)</div>
+                    <div class="h-64"><canvas id="stackedBarChart"></canvas></div>
+                </div>
+                
+                <!-- 3. Winner Pie -->
+                <div class="bg-slate-900 rounded-3xl p-6 border border-slate-700">
+                    <div class="text-sm font-semibold mb-4">Winner Breakdown</div>
+                    <div class="h-64"><canvas id="winnerPieChart"></canvas></div>
+                </div>
+            `
+
+            // 3-Year Cumulative Line Chart
+            const cumCtx = document.getElementById('cumulativeChart')
+            new Chart(cumCtx, {
+                type: 'line',
+                data: {
+                    labels: ['Year 1', 'Year 2', 'Year 3'],
+                    datasets: results.map((r, i) => ({
+                        label: suppliers[i].name,
+                        data: [r.annualTCO, r.annualTCO * 2, r.threeYearTCO],
+                        borderColor: ['#10b981', '#22d3ee', '#0ea5e9'][i],
+                        backgroundColor: 'transparent',
+                        borderWidth: 4,
+                        tension: 0.3
+                    }))
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top', labels: { color: '#e2e8f0' } } }, scales: { y: { ticks: { callback: v => '$' + (v/1000) + 'k' } } } }
+            })
+
+            // Stacked Bar
+            const barCtx = document.getElementById('stackedBarChart')
+            new Chart(barCtx, {
+                type: 'bar',
+                data: {
+                    labels: suppliers.map(s => s.name),
+                    datasets: [
+                        { label: 'Purchase', data: results.map(r => r.components.purchase), backgroundColor: '#10b981' },
+                        { label: 'Freight', data: results.map(r => r.components.freight), backgroundColor: '#22d3ee' },
+                        { label: 'Duty', data: results.map(r => r.components.duty), backgroundColor: '#a78bfa' },
+                        { label: 'Quality', data: results.map(r => r.components.quality), backgroundColor: '#f43f5e' },
+                        { label: 'Holding', data: results.map(r => r.components.holding), backgroundColor: '#0ea5e9' }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'top', labels: { color: '#e2e8f0', boxWidth: 10 } } },
+                    scales: { x: { stacked: true }, y: { stacked: true, ticks: { callback: v => '$' + v } } }
+                }
+            })
+
+            // Winner Pie
+            const winnerIndex = results.findIndex(r => r.tcoPerUnit === Math.min(...results.map(res => res.tcoPerUnit)))
+            const winner = results[winnerIndex]
+            const pieCtx = document.getElementById('winnerPieChart')
+            new Chart(pieCtx, {
+                type: 'pie',
+                data: {
+                    labels: ['Purchase', 'Freight', 'Duty', 'Quality', 'Holding'],
+                    datasets: [{
+                        data: Object.values(winner.components),
+                        backgroundColor: ['#10b981', '#22d3ee', '#a78bfa', '#f43f5e', '#0ea5e9']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'bottom', labels: { color: '#e2e8f0', boxWidth: 10, padding: 12 } },
+                        title: { display: true, text: `${suppliers[winnerIndex].name} (Winner)`, color: '#e2e8f0', font: { size: 14 } }
+                    }
+                }
+            })
+        }
+
+        function renderSupplierPanels(results) {
+            const container = document.getElementById('supplierPanels')
+            container.innerHTML = suppliers.map((supplier, index) => {
+                const calc = results[index]
+                const isWinner = calc.tcoPerUnit === Math.min(...results.map(r => r.tcoPerUnit))
+                return `
+                <div class="bg-slate-900 rounded-3xl p-6 border ${isWinner ? 'border-emerald-500 winner' : 'border-slate-700'}">
+                    <div class="flex justify-between items-baseline mb-6">
+                        <input type="text" value="${supplier.name}" 
+                               oninput="suppliers[${index}].name = this.value; updateAll()"
+                               class="bg-transparent text-2xl font-semibold focus:outline-none">
+                        ${isWinner ? '<span class="text-emerald-400 text-xl">🏆</span>' : ''}
+                    </div>
+                    
+                    <div class="space-y-6 text-sm">
+                        <div>
+                            <div class="flex justify-between mb-1"><span class="text-slate-400">Unit Price</span><span class="font-mono">$${supplier.unitPrice.toFixed(2)}</span></div>
+                            <input type="range" min="1" max="50" step="0.01" value="${supplier.unitPrice}" oninput="suppliers[${index}].unitPrice = parseFloat(this.value); updateAll()" class="slider-thumb w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between mb-1"><span class="text-slate-400">Freight / Logistics</span><span class="font-mono">$${supplier.freight.toFixed(2)}</span></div>
+                            <input type="range" min="0" max="15" step="0.1" value="${supplier.freight}" oninput="suppliers[${index}].freight = parseFloat(this.value); updateAll()" class="slider-thumb w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between mb-1"><span class="text-slate-400">Customs Duty &amp; Tariffs (%)</span><span class="font-mono">${supplier.customs.toFixed(1)}%</span></div>
+                            <input type="range" min="0" max="30" step="0.1" value="${supplier.customs}" oninput="suppliers[${index}].customs = parseFloat(this.value); updateAll()" class="slider-thumb w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between mb-1"><span class="text-slate-400">Inventory Holding Cost (%)</span><span class="font-mono">${supplier.holdingPct}%</span></div>
+                            <input type="range" min="5" max="35" step="0.5" value="${supplier.holdingPct}" oninput="suppliers[${index}].holdingPct = parseFloat(this.value); updateAll()" class="slider-thumb w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between mb-1"><span class="text-slate-400">Quality Failure Rate (%)</span><span class="font-mono">${supplier.quality.toFixed(1)}%</span></div>
+                            <input type="range" min="0" max="15" step="0.1" value="${supplier.quality}" oninput="suppliers[${index}].quality = parseFloat(this.value); updateAll()" class="slider-thumb w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between mb-1"><span class="text-slate-400">Lead Time (days)</span><span class="font-mono">${supplier.leadTime} days</span></div>
+                            <input type="range" min="5" max="180" step="1" value="${supplier.leadTime}" oninput="suppliers[${index}].leadTime = parseFloat(this.value); updateAll()" class="slider-thumb w-full">
+                        </div>
+                        <div>
+                            <div class="flex justify-between mb-1"><span class="text-slate-400">Payment Terms Discount (%)</span><span class="font-mono">${supplier.discount.toFixed(1)}%</span></div>
+                            <input type="range" min="0" max="8" step="0.1" value="${supplier.discount}" oninput="suppliers[${index}].discount = parseFloat(this.value); updateAll()" class="slider-thumb w-full">
+                        </div>
+                    </div>
+                    
+                    <div class="mt-8 pt-6 border-t border-slate-700 flex justify-between items-center">
+                        <span class="text-slate-400">TCO per unit</span>
+                        <span class="text-4xl font-semibold text-emerald-400">$${calc.tcoPerUnit}</span>
+                    </div>
+                </div>`
+            }).join('')
+        }
+
+        function updateAll() {
+            annualDemand = parseFloat(document.getElementById('annualDemand').value) || 10000
+            baseHoldingRate = parseFloat(document.getElementById('baseHoldingRate').value) || 12
+            
+            const results = suppliers.map(s => calculateSupplier(s))
+            
+            renderSummaryBoxes(results)
+            renderCostBreakdowns(results)
+            renderSupplierPanels(results)
+        }
+
+        function init() {
+            tailwind.config = { content: [] }
+            const results = suppliers.map(s => calculateSupplier(s))
+            renderSummaryBoxes(results)
+            renderCostBreakdowns(results)
+            renderSupplierPanels(results)
+            console.log('%c✅ TCO Simulator ready – layout matches your sketch exactly', 'color:#10b981; font-family:monospace')
+        }
+
+        window.onload = init
+    </script>
+</body>
+</html>
